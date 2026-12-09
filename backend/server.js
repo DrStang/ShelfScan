@@ -435,7 +435,8 @@ function minimalBook(title, author) {
     description: 'No description available',
     thumbnail: null, infoLink: null, isbn: null, publishYear: null,
     goodreadsUrl: `https://www.goodreads.com/search?q=${q}`,
-    amazonUrl: `https://www.amazon.com/s?k=${q}&tag=${tag}`,
+    //amazonUrl: `https://www.amazon.com/s?k=${q}&tag=${tag}`,
+    amazonUrl: `https://www.amazon.com/s?k=${q}`,
     sources: [],
     unresolved: true, // optional: lets the frontend badge it / offer a re-lookup
   };
