@@ -7,8 +7,7 @@ const fetch = require('node-fetch');
 const { createClient } = require('@supabase/supabase-js');
 const Papa = require('papaparse');
 const multer = require('multer');
-const mariadb = require('mariadb');
-const { initRatingsDb, lookupRating } = require('./ratingsDb');
+const { initRatingsDb, lookupRating, ratingsReady } = require('./ratingsDb');
 
 require('dotenv').config();
 
@@ -17,12 +16,6 @@ const PORT = process.env.PORT || 3001;
 
 // Trust proxy - needed for Railway/Heroku/etc to get real IP addresses
 app.set('trust proxy', 1);
-
-async function start() {
-    await initRatingsDb();
-    app.listen(PORT);
-}
-start();
 
 const supabase = createClient(
     process.env.SUPABASE_URL,
@@ -116,54 +109,6 @@ let isRedisReady = false;
     isRedisReady = false;
   }
 })();
-let mariaPool;
-let isMariaReady = false;
-
-(async () => {
-  try {
-    console.log('🔌 Initializing MariaDB connection...');
-    mariaPool = mariadb.createPool({
-      host: process.env.DB_HOST,
-      user: process.env.DB_USER,
-      password: process.env.DB_PASS,
-      database: process.env.DB_NAME || 'Goodreads',
-      port: process.env.DB_PORT,
-      connectionLimit: 50,
-      acquireTimeout: 30000,
-      connectTimeout: 15000,
-      idleTimeout: 300000,
-      minPoolSize: 5,
-      leakDetectionTimeout: 30000
-    });
-
-    const conn = await mariaPool.getConnection();
-    await conn.ping()
-    conn.release();
-
-    isMariaReady = true;
-    console.log('✅ MariaDB: Connected and ready');
-
-    {/*setInterval(async () => {
-      if (!mariaPool) return;
-      try {
-        const conn = await mariaPool.getConnection();
-        await conn.ping();
-        conn.release();
-        if (!isMariaReady) {
-          isMariaReady = true;
-          console.log('✅ MariaDB: Reconnected');
-        }
-      } catch(err) {
-        console.error('⚠️ MariaDB health check failed:', err.message);
-        isMariaReady = false;
-      }
-    }, 60000);  */}
-  } catch (err) {
-    console.warn('⚠️  MariaDB not available, Goodreads ratings disabled:', err.message);
-    isMariaReady = false;
-  }
-})();
-
 // Middleware
 app.use(express.json({ limit: '10mb' }));
 app.use(cors({
@@ -199,22 +144,11 @@ app.use('/api/scan', apiLimiter);
 
 // Health check endpoint
 app.get('/api/health', (req, res) => {
-  let mariaStats = null;
-  if (mariaPool) {
-    mariaStats = {
-      activeConnections: mariaPool.activeConnections(),
-      totalConnections: mariaPool.totalConnections(),
-      idleConnections: mariaPool.idleConnections(),
-      taskQueueSize: mariaPool.taskQueueSize()
-    };
-  }
-
   res.json({
     status: 'ok',
     timestamp: new Date().toISOString(),
     redis: isRedisReady ? 'connected' : 'disconnected',
-    mariadb: isMariaReady ? 'connected' : 'disconnected',
-    mariadbPool: mariaStats
+    goodreadsRatings: ratingsReady() ? 'loaded' : 'unavailable'
   });
 });
 
@@ -449,17 +383,6 @@ function minimalBook(title, author) {
   };
 }
 
-async function getMariaConnection(retries = 3) {
-  for (let i = 0; i < retries; i++) {
-    try {
-      return await mariaPool.getConnection();
-    } catch (err) {
-      console.warn(`⚠️ MariaDB connection attempt ${i + 1}/${retries} failed: ${err.message}`);
-      if (i === retries - 1) throw err;
-      await new Promise(r => setTimeout(r, 1000 * (i+1)));
-    }
-  }
-}
 async function searchGoodreadsDB(isbnOrList) {
   const input = Array.isArray(isbnOrList) ? isbnOrList : [isbnOrList];
   const cleaned = input.filter(Boolean).map(i => String(i).replace(/[-\s]/g, ''));
@@ -489,59 +412,20 @@ async function searchGoodreadsDB(isbnOrList) {
     }
   }
 
-  if (!isMariaReady || !mariaPool) {
-    console.log('⚠️  MariaDB not available, skipping Goodreads lookup');
+  // Local SQLite ratings file (see ratingsDb.js)
+  if (!ratingsReady()) {
+    console.log('⚠️  Ratings file not loaded, skipping Goodreads lookup');
     return null;
   }
 
-  let conn;
   try {
-    conn = await getMariaConnection();
-
-    //const query = 'SELECT isbn, star_rating, num_ratings FROM Scrape WHERE isbn IN (?) LIMIT 1';
-    //const rows = await conn.query(query, [variants]);
-
     const result = lookupRating(variants);
 
     if (result) {
-        return result
-    }   
-
-      {/*if (rows.length > 0) {
-      const row = rows[0];
-      const matchedIsbn = row.isbn || variants[0];
-      const result = {
-        rating: parseFloat(row.star_rating) || 0,
-        ratingsCount: parseInt(row.num_ratings) || 0,
-        matchedIsbn,
-        source: 'goodreads'
-      };*/}
-
-      {/* if (title && author) {
-      const query = 'SELECT star_rating, num_ratings FROM Scrape WHERE name = ? AND author =? LIMIT 1';
-      let rows = await conn.query(query, [title, author]);
-
-      if (rows.length === 0) {
-        const fuzzyQuery = 'SELECT star_rating, num_ratings FROM Scrape WHERE name LIKE ? AND author LIKE ? LIMIT 1';
-        rows = await conn.query(fuzzyQuery, [`%${title}%`, `%${author}%`]);
-      }
-
-      if (rows.length > 0) {
-        const row = rows[0];
-        console.log(`✅ Goodreads DB match by title/author: "${title}" - Rating: ${row.star_rating}`);
-        return {
-          rating: parseFloat(row.star_rating) || 0,
-          ratingsCount: parseInt(row.num_ratings) || 0,
-          source: 'goodreads'
-        };
-      }
-    }*/}
-  
-
       if (isRedisReady) {
-        await setCache(`goodreads:${matchedIsbn}`, result, 86400 * 90);
+        await setCache(`goodreads:${result.matchedIsbn}`, result, 86400 * 90);
       }
-      console.log(`✅ Goodreads DB hit: ${matchedIsbn} - ${result.rating}★`);
+      console.log(`✅ Goodreads DB hit: ${result.matchedIsbn} - ${result.rating}★`);
       return result;
     }
 
@@ -550,8 +434,6 @@ async function searchGoodreadsDB(isbnOrList) {
   } catch (err) {
     console.error('Error occurred with Goodreads Rating Retrieval:', err.message);
     return null;
-  } finally {
-    if (conn) conn.release();
   }
 }
 
@@ -766,29 +648,6 @@ async function alertOwner(msg) {
         body: JSON.stringify({ content: `🚨 ShelfScan: ${msg}` }) // Discord format
     }).catch(() => {});
 }
-
-app.get('/api/debug-db', async (req, res) => {
-  try {
-    const conn = await mariadb.createConnection({
-      host: process.env.DB_HOST,
-      user: process.env.DB_USER,
-      password: process.env.DB_PASS,
-      database: process.env.DB_NAME || 'Goodreads',
-      port: parseInt(process.env.DB_PORT),
-      connectTimeout: 10000
-    });
-    await conn.ping();
-    await conn.end();
-    res.json({ status: 'ok' });
-  } catch (err) {
-    res.json({
-      error: err.message,
-      code: err.code,
-      host: process.env.DB_HOST,
-      port: process.env.DB_PORT
-    });
-  }
-});
 
 // Main scan endpoint
 app.post('/api/scan', async (req, res) => {
@@ -2751,14 +2610,6 @@ process.on('SIGINT', async () => {
     }
   }
 
-  if (mariaPool) {
-    try {
-      await mariaPool.end();
-      console.log('✅ MariaDB connection pool closed');
-    } catch (err) {
-      console.error('Error closing MariaDB:', err);
-    }
-  }
 
   process.exit(0);
 });
@@ -2773,21 +2624,16 @@ process.on('SIGTERM', async () => {
       console.error('Error closing Redis:', err);
     }
   }
-  if (mariaPool) {
-    try {
-      await mariaPool.end();
-      console.log('✅ MariaDB connection pool closed');
-    } catch (err) {
-      console.error('Error closing MariaDB:', err);
-    }
-  }
   process.exit(0);
 });
 
-// Start server
-app.listen(PORT, () => {
-  console.log(`✅ Server running on port ${PORT}`);
-  console.log(`✅ Environment: ${process.env.NODE_ENV || 'development'}`);
-  console.log(`✅ OpenAI API Key: ${process.env.OPENAI_API_KEY ? 'Configured' : '❌ MISSING'}`);
-  console.log(`✅ Redis: ${isRedisReady ? 'Connected (caching enabled)' : 'Not configured (caching disabled)'}`);
+// Start server once the ratings file has been checked/downloaded
+initRatingsDb().finally(() => {
+  app.listen(PORT, () => {
+    console.log(`✅ Server running on port ${PORT}`);
+    console.log(`✅ Environment: ${process.env.NODE_ENV || 'development'}`);
+    console.log(`✅ OpenAI API Key: ${process.env.OPENAI_API_KEY ? 'Configured' : '❌ MISSING'}`);
+    console.log(`✅ Redis: ${isRedisReady ? 'Connected (caching enabled)' : 'Not configured (caching disabled)'}`);
+    console.log(`✅ Goodreads ratings: ${ratingsReady() ? 'Loaded' : '❌ Not loaded'}`);
+  });
 });
