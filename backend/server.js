@@ -8,6 +8,7 @@ const { createClient } = require('@supabase/supabase-js');
 const Papa = require('papaparse');
 const multer = require('multer');
 const mariadb = require('mariadb');
+const { initRatingsDb, lookupRating } = require('./ratingsDb');
 
 require('dotenv').config();
 
@@ -16,6 +17,12 @@ const PORT = process.env.PORT || 3001;
 
 // Trust proxy - needed for Railway/Heroku/etc to get real IP addresses
 app.set('trust proxy', 1);
+
+async function start() {
+    await initRatingsDb();
+    app.listen(PORT);
+}
+start();
 
 const supabase = createClient(
     process.env.SUPABASE_URL,
@@ -491,19 +498,17 @@ async function searchGoodreadsDB(isbnOrList) {
   try {
     conn = await getMariaConnection();
 
-    const query = 'SELECT isbn, star_rating, num_ratings FROM Scrape WHERE isbn IN (?) LIMIT 1';
-    const rows = await conn.query(query, [variants]);
+    //const query = 'SELECT isbn, star_rating, num_ratings FROM Scrape WHERE isbn IN (?) LIMIT 1';
+    //const rows = await conn.query(query, [variants]);
 
-    if (rows.length > 0) {
-      const row = rows[0];
-      const matchedIsbn = row.isbn || variants[0];
-      const result = lookupRating(variants);
-      if (result) {
-        rating: parseFloat(row.star_rating) || 0,
+    const result = lookupRating(variants);
+
+    if (result) {
+        rating: parseFloat(row.start_rating) || 0,
         ratingsCount: parseInt(row.num_ratings) || 0,
         matchedIsbn,
         source: 'goodreads'
-      };
+        return result
     }   
 
       {/*if (rows.length > 0) {
