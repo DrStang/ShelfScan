@@ -504,10 +504,6 @@ async function searchGoodreadsDB(isbnOrList) {
     const result = lookupRating(variants);
 
     if (result) {
-        rating: parseFloat(row.start_rating) || 0,
-        ratingsCount: parseInt(row.num_ratings) || 0,
-        matchedIsbn,
-        source: 'goodreads'
         return result
     }   
 
