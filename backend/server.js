@@ -497,12 +497,24 @@ async function searchGoodreadsDB(isbnOrList) {
     if (rows.length > 0) {
       const row = rows[0];
       const matchedIsbn = row.isbn || variants[0];
-      const result = {
+      const result = lookupRating(variants);
+      if (result) {
         rating: parseFloat(row.star_rating) || 0,
         ratingsCount: parseInt(row.num_ratings) || 0,
         matchedIsbn,
         source: 'goodreads'
       };
+    }   
+
+      {/*if (rows.length > 0) {
+      const row = rows[0];
+      const matchedIsbn = row.isbn || variants[0];
+      const result = {
+        rating: parseFloat(row.star_rating) || 0,
+        ratingsCount: parseInt(row.num_ratings) || 0,
+        matchedIsbn,
+        source: 'goodreads'
+      };*/}
 
       {/* if (title && author) {
       const query = 'SELECT star_rating, num_ratings FROM Scrape WHERE name = ? AND author =? LIMIT 1';
