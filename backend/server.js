@@ -696,7 +696,8 @@ app.post('/api/scan', async (req, res) => {
         'Authorization': `Bearer ${process.env.OPENAI_API_KEY}`
       },
       body: JSON.stringify({
-        model: 'gpt-4o',
+        model: process.env.OPENAI_VISION_MODEL || 'gpt-6.1-terra',
+        reasoning_effort: 'low',  
         messages: [
           {
             role: 'user',
@@ -712,7 +713,7 @@ app.post('/api/scan', async (req, res) => {
             ]
           }
         ],
-        max_tokens: 1000
+        max_tokens: 40000
       })
     });
 
