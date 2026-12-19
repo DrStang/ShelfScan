@@ -713,7 +713,7 @@ app.post('/api/scan', async (req, res) => {
             ]
           }
         ],
-        max_tokens: 40000
+        max_completion_tokens: 40000
       })
     });
 
