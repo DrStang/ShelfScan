@@ -544,8 +544,8 @@ function mergeBookData(googleBook, openLibBook, goodreadsRating, originalTitle, 
 
     // Use direct product link if we have ISBN-10, otherwise use search
     if (amazonIsbn.length === 10) {
-      amazonUrl = `https://www.amazon.com/dp/${amazonIsbn}?tag=${AMAZON_AFFILIATE_TAG}`;
-      //amazonUrl = `https://www.amazon.com/dp/${amazonIsbn}`;
+      //amazonUrl = `https://www.amazon.com/dp/${amazonIsbn}?tag=${AMAZON_AFFILIATE_TAG}`;
+      amazonUrl = `https://www.amazon.com/dp/${amazonIsbn}`;
     } else {
       // ISBN-13 or unexpected format - use search with ISBN
       const searchQuery = encodeURIComponent(`${originalTitle} ${originalAuthor} ISBN ${cleanIsbn}`);
@@ -555,8 +555,8 @@ function mergeBookData(googleBook, openLibBook, goodreadsRating, originalTitle, 
   } else {
     // No ISBN available, create a search link
     const searchQuery = encodeURIComponent(`${originalTitle} ${originalAuthor}`);
-    amazonUrl = `https://www.amazon.com/s?k=${searchQuery}&tag=${AMAZON_AFFILIATE_TAG}`;
-    //amazonUrl = `https://www.amazon.com/s?k=${searchQuery}`;
+    //amazonUrl = `https://www.amazon.com/s?k=${searchQuery}&tag=${AMAZON_AFFILIATE_TAG}`;
+    amazonUrl = `https://www.amazon.com/s?k=${searchQuery}`;
 
     console.log(`No ISBN - using title/author search for: ${originalTitle}`);
   }
@@ -1681,7 +1681,8 @@ app.post('/api/lookup-book', async (req, res) => {
           isbn: null,
           publishYear: null,
           goodreadsUrl: `https://www.goodreads.com/search?q=${encodeURIComponent(`${searchTitle} ${searchAuthor}`)}`,
-          amazonUrl: `https://www.amazon.com/s?k=${encodeURIComponent(`${searchTitle} ${searchAuthor}`)}&tag=${process.env.AMAZON_AFFILIATE_TAG || 'shelfscan05-20'}`,
+          //amazonUrl: `https://www.amazon.com/s?k=${encodeURIComponent(`${searchTitle} ${searchAuthor}`)}&tag=${process.env.AMAZON_AFFILIATE_TAG || 'shelfscan05-20'}`,
+          amazonUrl: `https://www.amazon.com/s?k=${encodeURIComponent(`${searchTitle} ${searchAuthor}`)}`,
           sources: [],
           manualEntry: true
         }
